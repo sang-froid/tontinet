@@ -36,3 +36,5 @@ infra/pki/**/*.crt
 .vscode/
 *.swp
 .DS_Store
+
+Notes_de_cours_Systemes_Repartis_Mobiles_INF2324_2026-2027.md
