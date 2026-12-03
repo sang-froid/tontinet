@@ -14,7 +14,9 @@ puis en REST, avec des écritures idempotentes (OS2).
 | `client_grpc.py` | Client de démonstration (délai de 2 s sur chaque appel) |
 | `api_rest.py` | API REST FastAPI : `PUT /cotisations/{id}`, `GET /tontines/{tontine}/tours/{tour}/solde` |
 | `lancer.py` | Lance gRPC (50051) et REST (8000) sur le même registre |
-| `test_tp2.py` | 16 tests : registre, gRPC (dont le flux), REST (200, 409, 422) |
+| `test_tp2.py` | 17 tests : registre, gRPC (dont le flux), REST (200, 409, 422), documentation |
+| `generer_doc.py` | Génère la documentation des deux API dans `doc/` |
+| `doc/` | Documentation générée : `openapi.json`, `api-rest.html` (Swagger), `api-grpc.md` |
 
 ## Installation et lancement (PowerShell, depuis ce dossier)
 
@@ -29,6 +31,27 @@ python test_tp2.py
 - gRPC : `python serveur_grpc.py`, puis dans un autre terminal `python client_grpc.py`
 - REST : `uvicorn api_rest:app --port 8000`, puis ouvrir <http://localhost:8000/docs>
 - Les deux sur le même registre : `python lancer.py`
+
+## Documentation des API
+
+**API REST : Swagger (OpenAPI 3).** FastAPI produit le contrat OpenAPI à partir du code
+(modèles, descriptions, exemples, codes 200/409/422) :
+
+- interactive, API lancée : <http://localhost:8000/docs> (Swagger UI, bouton « Try it out ») et
+  <http://localhost:8000/redoc> (ReDoc, pour la lecture) ;
+- sans lancer l'API : [`doc/api-rest.html`](doc/api-rest.html), à ouvrir dans un navigateur (Swagger UI
+  est chargé depuis Internet) ; le contrat brut est dans [`doc/openapi.json`](doc/openapi.json).
+
+**API gRPC : le `.proto` est le contrat.** Swagger ne décrit que les API HTTP ; la référence
+[`doc/api-grpc.md`](doc/api-grpc.md) est générée à partir des commentaires de `cotisations.proto`
+(service, méthodes, messages, champs) et liste les codes d'état.
+
+Après toute modification de `api_rest.py` ou de `cotisations.proto`, régénérer la doc
+(un test échoue si `doc/openapi.json` est périmé) :
+
+```powershell
+python generer_doc.py
+```
 
 ## Réponses aux consignes
 

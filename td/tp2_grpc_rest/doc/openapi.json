@@ -1,0 +1,366 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TontiNet — service des cotisations (TP2)",
+    "description": "\nAPI REST du **service des cotisations TontiNet** (TP2, module 2 — communication entre\nprocessus répartis). Elle expose le même registre que le service gRPC `Cotisations`.\n\n## Idempotence des écritures\n\nL'identifiant d'une cotisation est un **UUID créé sur le téléphone du collecteur**, d'où\nl'usage de `PUT /cotisations/{id}` plutôt que `POST` :\n\n| Situation | Réponse |\n| --- | --- |\n| Identifiant inconnu | `200`, `doublon: false`, le solde augmente |\n| Même identifiant, **même contenu** (réémission) | `200`, `doublon: true`, solde inchangé |\n| Même identifiant, **autre contenu** | `409 Conflict` |\n| Données invalides (montant ≤ 0, tour < 1, champ manquant) | `422 Unprocessable Content` |\n\n## Règles de réessai pour le client\n\n- Erreur réseau, délai dépassé ou `5xx` : la requête a pu être traitée ou non.\n  **Réémettre la même requête avec le même identifiant** ; c'est sans danger.\n- `409` ou `422` : la requête est fautive. **Ne jamais réessayer** sans la corriger.\n\nMontants entiers en **francs CFA** ; dates en ISO 8601 UTC (indicatives seulement).\n",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/cotisations/{id}": {
+      "put": {
+        "tags": [
+          "Cotisations"
+        ],
+        "summary": "Enregistrer une cotisation (idempotent)",
+        "description": "Enregistre la cotisation `id`.\n\nRéémettre **exactement la même requête** (même identifiant, même contenu) ne la compte\npas deux fois : la réponse vaut alors `doublon: true` et le solde est inchangé.",
+        "operationId": "enregistrer_cotisations__id__put",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "UUID de la cotisation, créé par le téléphone. Le réutiliser à chaque réémission.",
+              "examples": [
+                "7f3c2a9e-5b1d-4c8e-9a21-0d4e5f6a8b90"
+              ],
+              "title": "Id"
+            },
+            "description": "UUID de la cotisation, créé par le téléphone. Le réutiliser à chaque réémission."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CotisationIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cotisation enregistrée, ou réémission reconnue comme doublon.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accuse"
+                },
+                "examples": {
+                  "nouvelle": {
+                    "summary": "Première émission",
+                    "value": {
+                      "id": "7f3c2a9e-5b1d-4c8e-9a21-0d4e5f6a8b90",
+                      "doublon": false,
+                      "solde_tour": 14000
+                    }
+                  },
+                  "doublon": {
+                    "summary": "Réémission identique (réponse précédente perdue)",
+                    "value": {
+                      "id": "7f3c2a9e-5b1d-4c8e-9a21-0d4e5f6a8b90",
+                      "doublon": true,
+                      "solde_tour": 14000
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "L'identifiant existe déjà avec un contenu différent. Ne pas réessayer.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "conflit": {
+                    "summary": "Même id, autre montant",
+                    "value": {
+                      "detail": "identifiant 7f3c2a9e-5b1d-4c8e-9a21-0d4e5f6a8b90 déjà utilisé avec un contenu différent"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Données invalides (montant ≤ 0, tour < 1, champ manquant…). Ne pas réessayer sans corriger."
+          }
+        }
+      }
+    },
+    "/tontines/{tontine}/tours/{tour}/solde": {
+      "get": {
+        "tags": [
+          "Soldes"
+        ],
+        "summary": "Consulter le solde d'un tour",
+        "description": "Renvoie la somme et le nombre de cotisations du tour.\n\nOpération de lecture : sûre et idempotente, on peut la réessayer librement.\nUn tour sans cotisation renvoie un solde de 0.",
+        "operationId": "solde_tontines__tontine__tours__tour__solde_get",
+        "parameters": [
+          {
+            "name": "tontine",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Identifiant de la tontine.",
+              "examples": [
+                "femmes-zogbo"
+              ],
+              "title": "Tontine"
+            },
+            "description": "Identifiant de la tontine."
+          },
+          {
+            "name": "tour",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Numéro du tour.",
+              "examples": [
+                3
+              ],
+              "title": "Tour"
+            },
+            "description": "Numéro du tour."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoldeTour"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Accuse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Identifiant de la cotisation."
+          },
+          "doublon": {
+            "type": "boolean",
+            "title": "Doublon",
+            "description": "`true` si la cotisation était déjà enregistrée à l'identique (réémission)."
+          },
+          "solde_tour": {
+            "type": "integer",
+            "title": "Solde Tour",
+            "description": "Solde du tour après l'opération, en francs CFA."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "doublon",
+          "solde_tour"
+        ],
+        "title": "Accuse",
+        "description": "Accusé d'enregistrement."
+      },
+      "CotisationIn": {
+        "properties": {
+          "tontine": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Tontine",
+            "description": "Identifiant de la tontine."
+          },
+          "tour": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Tour",
+            "description": "Numéro du tour (à partir de 1)."
+          },
+          "membre": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Membre",
+            "description": "Identifiant opaque du membre (jamais son nom)."
+          },
+          "montant": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Montant",
+            "description": "Montant en francs CFA, entier strictement positif."
+          },
+          "collecteur": {
+            "type": "string",
+            "title": "Collecteur",
+            "description": "Identifiant du collecteur qui a saisi.",
+            "default": ""
+          },
+          "saisie_le": {
+            "type": "string",
+            "title": "Saisie Le",
+            "description": "Date de saisie sur le téléphone (ISO 8601 UTC), indicative.",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "tontine",
+          "tour",
+          "membre",
+          "montant"
+        ],
+        "title": "CotisationIn",
+        "description": "Corps de la requête : la cotisation, sans son identifiant (qui est dans l'URL).",
+        "examples": [
+          {
+            "collecteur": "C1",
+            "membre": "M07",
+            "montant": 2000,
+            "saisie_le": "2026-11-21T09:14:03Z",
+            "tontine": "femmes-zogbo",
+            "tour": 3
+          }
+        ]
+      },
+      "Erreur": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "Explication lisible de l'erreur."
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "Erreur",
+        "description": "Erreur métier."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "SoldeTour": {
+        "properties": {
+          "tontine": {
+            "type": "string",
+            "title": "Tontine"
+          },
+          "tour": {
+            "type": "integer",
+            "title": "Tour"
+          },
+          "solde": {
+            "type": "integer",
+            "title": "Solde",
+            "description": "Somme des cotisations du tour, en francs CFA."
+          },
+          "nb_cotisations": {
+            "type": "integer",
+            "title": "Nb Cotisations",
+            "description": "Nombre de cotisations distinctes du tour."
+          }
+        },
+        "type": "object",
+        "required": [
+          "tontine",
+          "tour",
+          "solde",
+          "nb_cotisations"
+        ],
+        "title": "SoldeTour",
+        "description": "Solde d'un tour de tontine."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Cotisations",
+      "description": "Enregistrement idempotent des cotisations."
+    },
+    {
+      "name": "Soldes",
+      "description": "Lecture du solde d'un tour de tontine."
+    }
+  ],
+  "servers": [
+    {
+      "url": "http://localhost:8000",
+      "description": "Laboratoire (uvicorn)"
+    }
+  ]
+}

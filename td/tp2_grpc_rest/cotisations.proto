@@ -17,25 +17,35 @@ message Cotisation {
 
 // Réponse à Enregistrer.
 message Accuse {
-  string id = 1;
+  string id = 1;          // identifiant de la cotisation
   bool doublon = 2;       // true si la cotisation était déjà enregistrée à l'identique
   int64 solde_tour = 3;   // solde du tour après l'opération
 }
 
+// Désigne un tour d'une tontine (paramètre de Solde et de Suivre).
 message Tour {
-  string tontine = 1;
-  int32 tour = 2;
+  string tontine = 1;     // identifiant de la tontine
+  int32 tour = 2;         // numéro du tour
 }
 
+// Réponse à Solde.
 message SoldeTour {
-  string tontine = 1;
-  int32 tour = 2;
-  int64 solde = 3;
-  int32 nb_cotisations = 4;
+  string tontine = 1;        // identifiant de la tontine
+  int32 tour = 2;            // numéro du tour
+  int64 solde = 3;          // somme des cotisations du tour, en francs CFA
+  int32 nb_cotisations = 4;  // nombre de cotisations distinctes du tour
 }
 
+// Service des cotisations. Chaque appel doit porter un délai d'attente (2 s au TP).
+// Erreurs : INVALID_ARGUMENT si le montant est <= 0 ou si l'identifiant existe déjà
+// avec un contenu différent ; ne pas réessayer dans ce cas.
 service Cotisations {
-  rpc Enregistrer(Cotisation) returns (Accuse);   // unaire, idempotent
-  rpc Solde(Tour) returns (SoldeTour);            // unaire, lecture
-  rpc Suivre(Tour) returns (stream Cotisation);   // flux serveur : nouvelles cotisations du tour
+  // Enregistre une cotisation. Idempotent par l'id : une réémission identique renvoie
+  // doublon = true sans changer le solde ; on peut donc réessayer après DEADLINE_EXCEEDED.
+  rpc Enregistrer(Cotisation) returns (Accuse);
+  // Renvoie le solde et le nombre de cotisations d'un tour (0 si le tour est vide).
+  rpc Solde(Tour) returns (SoldeTour);
+  // Diffuse chaque nouvelle cotisation du tour tant que le client écoute ;
+  // les doublons ne sont jamais diffusés.
+  rpc Suivre(Tour) returns (stream Cotisation);
 }
