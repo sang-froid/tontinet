@@ -5,9 +5,11 @@ Lancement : python test_tp2.py   (générer d'abord le code : sh generer.sh)
 
 from __future__ import annotations
 
+import json
 import threading
 import unittest
 import uuid
+from pathlib import Path
 
 import grpc
 from fastapi.testclient import TestClient
@@ -189,7 +191,20 @@ class TestRest(unittest.TestCase):
 
     def test_documentation_openapi_disponible(self) -> None:
         self.assertEqual(self.client.get("/docs").status_code, 200)
-        self.assertIn("/cotisations/{id}", self.client.get("/openapi.json").json()["paths"])
+        self.assertEqual(self.client.get("/redoc").status_code, 200)
+        spec = self.client.get("/openapi.json").json()
+        put = spec["paths"]["/cotisations/{id}"]["put"]
+        self.assertEqual(put["tags"], ["Cotisations"])
+        self.assertIn("409", put["responses"])
+        self.assertIn("doublon", put["responses"]["200"]["content"]["application/json"]["examples"])
+
+    def test_doc_exportee_a_jour(self) -> None:
+        """doc/openapi.json doit correspondre au code : sinon relancer python generer_doc.py."""
+        fichier = Path(__file__).with_name("doc") / "openapi.json"
+        exportee = json.loads(fichier.read_text(encoding="utf-8"))
+        exportee.pop("servers", None)
+        self.assertEqual(exportee, creer_app().openapi(),
+                         "doc/openapi.json est périmé : relancer python generer_doc.py")
 
 
 if __name__ == "__main__":
