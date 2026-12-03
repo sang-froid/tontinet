@@ -1,0 +1,51 @@
+// TP2 — Contrat du service des cotisations TontiNet.
+// Générer le code Python : sh generer.sh
+syntax = "proto3";
+
+package tontinet.tp2;
+
+// Une cotisation, identifiée par un UUID créé sur le téléphone du collecteur.
+message Cotisation {
+  string id = 1;          // UUID choisi par le client : rend Enregistrer idempotent
+  string tontine = 2;     // ex. "femmes-zogbo"
+  int32 tour = 3;         // numéro du tour (>= 1)
+  string membre = 4;      // identifiant opaque du membre, ex. "M07"
+  int64 montant = 5;      // en francs CFA, entier strictement positif
+  string collecteur = 6;  // ex. "C1"
+  string saisie_le = 7;   // date ISO 8601 UTC, indicative seulement
+}
+
+// Réponse à Enregistrer.
+message Accuse {
+  string id = 1;          // identifiant de la cotisation
+  bool doublon = 2;       // true si la cotisation était déjà enregistrée à l'identique
+  int64 solde_tour = 3;   // solde du tour après l'opération
+}
+
+// Désigne un tour d'une tontine (paramètre de Solde et de Suivre).
+message Tour {
+  string tontine = 1;     // identifiant de la tontine
+  int32 tour = 2;         // numéro du tour
+}
+
+// Réponse à Solde.
+message SoldeTour {
+  string tontine = 1;        // identifiant de la tontine
+  int32 tour = 2;            // numéro du tour
+  int64 solde = 3;          // somme des cotisations du tour, en francs CFA
+  int32 nb_cotisations = 4;  // nombre de cotisations distinctes du tour
+}
+
+// Service des cotisations. Chaque appel doit porter un délai d'attente (2 s au TP).
+// Erreurs : INVALID_ARGUMENT si le montant est <= 0 ou si l'identifiant existe déjà
+// avec un contenu différent ; ne pas réessayer dans ce cas.
+service Cotisations {
+  // Enregistre une cotisation. Idempotent par l'id : une réémission identique renvoie
+  // doublon = true sans changer le solde ; on peut donc réessayer après DEADLINE_EXCEEDED.
+  rpc Enregistrer(Cotisation) returns (Accuse);
+  // Renvoie le solde et le nombre de cotisations d'un tour (0 si le tour est vide).
+  rpc Solde(Tour) returns (SoldeTour);
+  // Diffuse chaque nouvelle cotisation du tour tant que le client écoute ;
+  // les doublons ne sont jamais diffusés.
+  rpc Suivre(Tour) returns (stream Cotisation);
+}
