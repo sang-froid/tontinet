@@ -1,0 +1,41 @@
+// TP2 — Contrat du service des cotisations TontiNet.
+// Générer le code Python : sh generer.sh
+syntax = "proto3";
+
+package tontinet.tp2;
+
+// Une cotisation, identifiée par un UUID créé sur le téléphone du collecteur.
+message Cotisation {
+  string id = 1;          // UUID choisi par le client : rend Enregistrer idempotent
+  string tontine = 2;     // ex. "femmes-zogbo"
+  int32 tour = 3;         // numéro du tour (>= 1)
+  string membre = 4;      // identifiant opaque du membre, ex. "M07"
+  int64 montant = 5;      // en francs CFA, entier strictement positif
+  string collecteur = 6;  // ex. "C1"
+  string saisie_le = 7;   // date ISO 8601 UTC, indicative seulement
+}
+
+// Réponse à Enregistrer.
+message Accuse {
+  string id = 1;
+  bool doublon = 2;       // true si la cotisation était déjà enregistrée à l'identique
+  int64 solde_tour = 3;   // solde du tour après l'opération
+}
+
+message Tour {
+  string tontine = 1;
+  int32 tour = 2;
+}
+
+message SoldeTour {
+  string tontine = 1;
+  int32 tour = 2;
+  int64 solde = 3;
+  int32 nb_cotisations = 4;
+}
+
+service Cotisations {
+  rpc Enregistrer(Cotisation) returns (Accuse);   // unaire, idempotent
+  rpc Solde(Tour) returns (SoldeTour);            // unaire, lecture
+  rpc Suivre(Tour) returns (stream Cotisation);   // flux serveur : nouvelles cotisations du tour
+}
