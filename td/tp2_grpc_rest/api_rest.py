@@ -11,7 +11,8 @@ donc réémettre la même requête ne crée pas de doublon.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+import logging
+from typing import Annotated, Any, Protocol
 
 from fastapi import FastAPI, HTTPException, Path
 from fastapi.responses import RedirectResponse
@@ -20,6 +21,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from registre import ConflitIdentifiant, Cotisation, MontantInvalide, Registre
 
 VERSION = "0.1.0"
+
+journal = logging.getLogger("tontinet.api")
+
+
+class Notifieur(Protocol):
+    """Ce que l'API attend d'un notifieur (TP3 : ``td/tp3_mqtt/notifieur.py``)."""
+
+    def cotisation_enregistree(self, c: Cotisation, solde_tour: int) -> Any: ...
 
 DESCRIPTION = """
 API REST du **service des cotisations TontiNet** (TP2, module 2 — communication entre
@@ -125,8 +134,12 @@ REPONSES_PUT: dict[int | str, dict[str, Any]] = {
 }
 
 
-def creer_app(registre: Registre | None = None) -> FastAPI:
-    """Fabrique l'application ; on peut lui passer un registre partagé (tests, lancer.py)."""
+def creer_app(registre: Registre | None = None, notifieur: Notifieur | None = None) -> FastAPI:
+    """Fabrique l'application ; on peut lui passer un registre partagé (tests, lancer.py).
+
+    TP3 : avec un ``notifieur``, chaque cotisation **nouvelle** (pas un doublon) déclenche une
+    notification au membre (RG6). Un échec de notification ne fait pas échouer l'enregistrement.
+    """
     registre = registre or Registre()
     app = FastAPI(
         title="TontiNet — service des cotisations (TP2)",
@@ -136,6 +149,7 @@ def creer_app(registre: Registre | None = None) -> FastAPI:
         swagger_ui_parameters={"docExpansion": "list", "defaultModelsExpandDepth": 0},
     )
     app.state.registre = registre
+    app.state.notifieur = notifieur
 
     @app.get("/", include_in_schema=False)
     def accueil() -> RedirectResponse:
@@ -159,12 +173,19 @@ def creer_app(registre: Registre | None = None) -> FastAPI:
         Réémettre **exactement la même requête** (même identifiant, même contenu) ne la compte
         pas deux fois : la réponse vaut alors `doublon: true` et le solde est inchangé.
         """
+        cotisation = Cotisation(id=id, **corps.model_dump())
         try:
-            doublon, solde = registre.enregistrer(Cotisation(id=id, **corps.model_dump()))
+            doublon, solde = registre.enregistrer(cotisation)
         except ConflitIdentifiant as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
         except MontantInvalide as e:  # normalement déjà refusé par la validation (gt=0)
             raise HTTPException(status_code=422, detail=str(e)) from e
+        if notifieur is not None and not doublon:  # TP3, RG6 : notifier une seule fois
+            try:
+                notifieur.cotisation_enregistree(cotisation, solde)
+            except Exception:  # noqa: BLE001 — la cotisation est enregistrée quoi qu'il arrive
+                journal.warning("notification non envoyée pour la cotisation %s", id,
+                                exc_info=True)
         return Accuse(id=id, doublon=doublon, solde_tour=solde)
 
     @app.get(
